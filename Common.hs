@@ -45,6 +45,11 @@ firstDup l = firstDup' l Data.Set.empty 0
             | Data.Set.member x xs' = Just (i, x)
             | otherwise = firstDup' xs (Data.Set.insert x xs') (i + 1)
 
+firstRepeat (x:y:rest)
+    | x == y    = Just x
+    | otherwise = firstRepeat (y:rest)
+firstRepeat _ = Nothing
+
 fst3 (x, _, _) = x
 snd3 (_, y, _) = y
 trd3 (_, _, z) = z
@@ -68,6 +73,8 @@ toArray ls = Data.Array.listArray ((0, 0), (h-1, w-1)) (concat ls)
 bounds0 array = (h+1, w+1)
     where
         ((0, 0), (h, w)) = Data.Array.bounds array
+
+showL l = show (length l) ++ " --- " ++ show l
 
 showArray array toChar = splitToLines (Data.Array.elems array) 0 []
     where
