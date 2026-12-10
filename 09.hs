@@ -116,11 +116,11 @@ solve2 board
                                 next = if fst con == cur then snd con else fst con
                 
                 
-
+        --  area: 
         findAreas board areas visited
             -- | trace ("START: " ++ show start) False = undefined
             | isNothing start = areas
-            -- | trace ("AREA: " ++ showL area) False = undefined
+            | trace ("AREA: " ++ showL area) False = undefined
             -- | trace ("BOARDS: " ++ (show $ length board')) False = undefined
             -- | trace (concatMap (\b -> showArray b id) board') False = undefined
             | otherwise = findAreas board (area : areas) visited'
@@ -214,7 +214,7 @@ solve2 board
                         gates = concatMap findGates' restoration
                         area = map fst restoration
 
-                        --  gate is pair (c1, c2), where c1 - coordintate of a point on good part of the board, and c2 -
+                        --  gate is pair (ID, c1, c2), where c1 - coordintate of a point on good part of the board, and c2 -
                         --  coordinate on restored area
                         findGates' (c@(y,x), p) = map (,c) ext_ns
                             where
