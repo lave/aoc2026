@@ -76,7 +76,7 @@ bounds0 array = (h+1, w+1)
 
 showL l = show (length l) ++ " --- " ++ show l
 
-showArray array toChar = splitToLines (Data.Array.elems array) 0 []
+showArray toChar array = splitToLines (Data.Array.elems array) 0 []
     where
         (_, w) = bounds0 array
         splitToLines [] _ result = reverse result
