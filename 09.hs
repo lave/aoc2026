@@ -13,10 +13,11 @@ import Common
 main = do
     content <- readContent
     let Right board = parse_ content
-    --putStrLn $ showArray board id
+    --putStrLn $ showArray id board
     let board1 = solve1 board
-    putStrLn $ show $ cost board1
+    -- putStrLn $ show $ cost board1
     let board2 = solve2 board1
+    putStrLn $ showArray id board2
     putStrLn $ show $ cost board2
 
 parse_ content = parse p "" content
@@ -59,68 +60,80 @@ solve1 board = board'
 
 
 solve2 board
-    | trace (showArray board id) False = undefined
-    | trace ("Areas: " ++ (showL areas)) False = undefined
-    -- | trace ("Restore options: " ++ (showL $ map (\(a, g, cs) -> (length a, length g, length cs, head a)) restored)) False = undefined
-    | trace ("Restore options: " ++ (showL $ map (\(n, g, cs) -> (n, length g, length cs)) restored')) False = undefined
-    -- |  trace ("Restore options full: " ++ (showL $ restored)) False = undefined
-    | trace ("Int connections: " ++ (show $ sum $ map (\(a, g, cs) -> length $ snd $ head cs) restored)) False = undefined
+    | trace (showArray id board) False = undefined
+    -- | trace ("Areas: " ++ (showL areas)) False = undefined
+    | trace ("Restores: " ++ (showL $ map (\(n, g, cs) -> (n, length g, length cs)) restored)) False = undefined
+    -- | trace ("Restore options full: " ++ (showL $ restored)) False = undefined
     -- | trace ("GATES: " ++ (showL $ all_gates)) False = undefined
-    | trace ("Ext connections: " ++ (show $ length $  ext_connections)) False = undefined
+    -- | trace ("Int connections: " ++ (show $ sum $ map (\(a, g, cs) -> length $ snd $ head cs) restored)) False = undefined
+    -- | trace ("Ext connections: " ++ (show $ length $  ext_connections)) False = undefined
     -- | trace ("INT: " ++ (showL restored')) False = undefined
     -- | trace ("EXT: " ++ (showL ext_connections)) False = undefined
     -- | trace ("MAP: " ++ (show restMap)) False = undefined
-    | trace ("WAY: " ++ (show way)) False = undefined
-    | otherwise = board
+    -- | trace ("WAY: " ++ (show way)) False = undefined
+    | otherwise = board'
     where
         (w, h) = bounds0 board
 
+        areas :: [[(Int, Int)]]
         areas = findAreas board [] Set.empty
-        n_areas = length areas
 
-        restored = map (restoreArea board) areas
+        restored :: [(Int, [(Int, (Int, Int), (Int, Int))], [([((Int, Int), Char)], [(Int, Int)])] )]
+        restored = zipWith (restoreArea board) areas [1..]
 
         all_gates = concatMap snd3 restored
+        n_gates = length all_gates
 
-        ext_connections = findConnections (\c -> board ! c) (map swap all_gates) [] False
+        ext_connections = findConnections (\c -> board ! c) (map (\(id, p1, p2) -> (id, p2, p1)) all_gates) []
 
-        restored' = zipWith (\(_, g, cs) n -> (n, g, cs)) restored [0..]
+        -- restored' = zipWith (\(_, g, cs) n -> (n, g, cs)) restored [0..]
         -- restored'' = sortBy (compare `on` (length . trd3)) restored'
 
-        restMap = Map.fromList $ concatMap (\r@(n, g, cs) -> map ((,(n,cs)) . fst) g) restored'
+        restMap = Map.fromList $ concatMap (\r@(n, g, cs) -> map ((,(n,cs)) . fst3) g) restored
 
         way = findWay ext_connections
+
+        board' = foldl applyArea board $ fromJust way
+
+        applyArea board (id, i) = board // patch
+            where
+                cs = trd3 $ restored !! (id-1)
+                patch = fst $ cs !! i
+            
 
         findWay connections = r
             where
                 --  start with end of some external connection
                 (start, end) = head connections
-                r = findWay' start start end connections []
+                r = findWay' start start end connections [] 1
 
-                findWay' target prev cur connections track
-                    | trace ("T=" ++ show target ++ " P=" ++ show prev ++ " C=" ++ show cur ++ " | " ++ show track ++ " --- CONS " ++ showL connections) False = undefined
-                    | cur == target || trace ("FOUND: " ++ showL track) False = if length track == n_areas then Just track else Nothing
-                    | trace ("MOVES = " ++ showL moves) False = undefined
-                    | length moves == 1 = findWay' target cur (head moves) connections track
-                    | null moves = way
+                findWay' target prev cur connections track steps
+                    -- | trace ("T=" ++ show target ++ " P=" ++ show prev ++ " C=" ++ show cur ++ " | " ++ show steps ++ " | " ++ show track ++ " --- CONS " ++ showL connections) False = undefined
+                    -- | cur == target && trace ("FOUND: " ++ show track ++ ", " ++ show steps ++ " == " ++ show n_gates) True = if steps == n_gates then Just track else Nothing
+                    | cur == target = if steps == n_gates then Just track else Nothing
+                    -- | trace ("MOVES = " ++ showL moves) False = undefined
+                    | length moves == 1 = findWay' target cur (head moves) connections track (steps+1)
+                    | null moves = if isJust way then fromJust way else Nothing
                     | otherwise = undefined
                     where
                         moves = filter (/= prev) $ map fromJust $ filter isJust $ map (\(p1, p2) -> if p1 == cur then Just p2 else if p2 == cur then Just p1 else Nothing) connections
                         (n, cs) = restMap Map.! cur
 
-                        way = fromJust $ find isJust $ zipWith tryWay cs [0..]
+                        way = find isJust $ zipWith tryWay cs [0..]
 
-                        tryWay c i = findWay' target cur next (connections ++ cons) ((n, i) : track)
+                        tryWay c i
+                            | next == prev = Nothing
+                            | otherwise = findWay' target cur next (connections ++ cons) ((n, i) : track) (steps+1)
                             where
                                 ([con], cons) = partition (\(p1, p2) -> p1 == cur || p2 == cur) $ snd c
                                 next = if fst con == cur then snd con else fst con
                 
                 
-        --  area: 
+        --  area: [point]
         findAreas board areas visited
             -- | trace ("START: " ++ show start) False = undefined
             | isNothing start = areas
-            | trace ("AREA: " ++ showL area) False = undefined
+            -- | trace ("AREA: " ++ showL area) False = undefined
             -- | trace ("BOARDS: " ++ (show $ length board')) False = undefined
             -- | trace (concatMap (\b -> showArray b id) board') False = undefined
             | otherwise = findAreas board (area : areas) visited'
@@ -138,31 +151,31 @@ solve2 board
                         cs = [(y,x-1), (y,x+1), (y-1,x), (y+1,x)]
                         visited' = foldl findArea (c : visited) cs
 
-        findConnections:: ((Int, Int) -> Char) -> [((Int, Int), (Int, Int))] -> [((Int, Int), (Int, Int))] -> Bool -> [((Int, Int), (Int, Int))]
-        findConnections getP [] connections use_external = connections
-        findConnections getP (gate : gates) connections use_external
+        findConnections:: ((Int, Int) -> Char) -> [(Int, (Int, Int), (Int, Int))] -> [(Int, Int)] -> [(Int, Int)]
+        findConnections getP [] connections = connections
+        findConnections getP (gate : gates) connections
             -- | trace ("CONN: " ++ show (gate, gate2)) False = undefined
-            | otherwise = findConnections getP gates' (connection : connections) use_external
+            | otherwise = findConnections getP gates' (connection : connections)
             where
-                (g1e, g1i) = gate
+                (id1, g1e, g1i) = gate
                 gate2 = traceCon g1e g1i
-                (g2e, g2i) = gate2
+                (id2, g2e, g2i) = gate2
                 gates' = delete gate2 gates
-                connection = if use_external then (g1e, g2e) else (g1i, g2i)
+                connection = (id1, id2)
 
-                traceCon :: (Int, Int) -> (Int, Int) -> ((Int, Int), (Int, Int))
+                traceCon :: (Int, Int) -> (Int, Int) -> (Int, (Int, Int), (Int, Int))
                 traceCon prev cur
-                    | elem (cur, prev) gates = (cur, prev)
+                    | isJust gate = fromJust gate
                     | otherwise = traceCon cur next
                     where
                         p = getP cur
+                        gate = find (\(_, c, p) -> c == cur && p == prev) gates
                         nexts = allowedNeighbours cur p
-                        next :: (Int, Int)
                         [next] = delete prev nexts
 
-        restoreArea board area
+        restoreArea board area id
             -- | trace ("ALL GATES: " ++ (show $ nub $ map snd preprocessed)) False = undefined
-            | otherwise = (area, gates, restorations')
+            | otherwise = (id, gates, restorations')
             where
                 restorations = restoreArea' board area []
 
@@ -178,12 +191,13 @@ solve2 board
                         options = findRestorations board c
                         restoreds = concatMap (\o -> restoreArea' (board // [(c, o)]) cs ((c, o) : restored)) options
 
-                preprocess :: [((Int, Int), Char)] -> ([((Int, Int), Char)], [((Int, Int), (Int, Int))])
+                preprocess :: [((Int, Int), Char)] -> ([((Int, Int), Char)], [(Int, Int)])
                 preprocess restoration
                     | otherwise = (restoration, connections)
                     where
-                        connections = findConnections restoration gates []
+                        connections = findConnections (\c -> snd $ fromJust $ find ((==c) . fst) restoration) gates []
 
+{-
                 findConnections:: [((Int, Int), Char)] -> [((Int, Int), (Int, Int))] -> [((Int, Int), (Int, Int))] -> [((Int, Int), (Int, Int))]
                 findConnections restoration [] connections = connections
                 findConnections restoration (gate : gates) connections
@@ -205,13 +219,17 @@ solve2 board
                                 nexts = allowedNeighbours (fst p) (snd p)
                                 next :: (Int, Int)
                                 [next] = delete prev nexts
+                                -}
 
+                -- findGates :: ([((Int, Int), Char)], [(Int, Int)]) -> [(Int, (Int, Int), (Int, Int))]
                 findGates restoration
                     -- | trace ("AREA: " ++ show restoration) False = undefined
                     -- | trace ("GATES: " ++ show gates) False = undefined
-                    | otherwise = gates
+                    | otherwise = gates'
                     where
                         gates = concatMap findGates' restoration
+                        gates' = zipWith (\(p1, p2) id -> (id, p1, p2)) gates [(id*1000)..]
+
                         area = map fst restoration
 
                         --  gate is pair (ID, c1, c2), where c1 - coordintate of a point on good part of the board, and c2 -
@@ -222,21 +240,7 @@ solve2 board
                                 --  neighbour nodes which are not part of this restoration - i.e. connections to good part
                                 ext_ns = filter (\c' -> not $ elem c' area) ns 
 {-
-
-
-                preprocess area = (area, ioConnections)
-                    where
-                        isConnections = 
-
-                        gates = concatMap findGates area
-
-                        findGates (y,x) = filter
-                            where
-                                p =
-                                g = [
-                                    
-
--}
+                                -}
 
 allowedNeighbours (y,x) p
     | p == '-' = [(y, x-1), (y, x+1)]
