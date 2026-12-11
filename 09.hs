@@ -7,17 +7,19 @@ import qualified Data.Map as Map
 import Data.Tuple
 import Text.Parsec
 import Debug.Trace
+import System.Random.Stateful (newStdGen, uniformShuffleList)
 
 import Common
 
 main = do
     content <- readContent
     let Right board = parse_ content
-    --putStrLn $ showArray id board
+    --putStrLn $ showArray showCell board
     let board1 = solve1 board
     -- putStrLn $ show $ cost board1
-    let board2 = solve2 board1
-    putStrLn $ showArray id board2
+    gen <- newStdGen
+    let board2 = solve2 gen board1
+    putStrLn $ showArray showCell board2
     putStrLn $ show $ cost board2
 
 parse_ content = parse p "" content
@@ -37,13 +39,22 @@ cost board = sum $ map cost' $ indices board
                 weight 'J' = 13
                 weight _ = 0
 
+showCell c = case c of
+    '|' -> '│'
+    '-' -> '─'
+    'F' -> '╭'
+    '7' -> '╮'
+    'L' -> '╰'
+    'J' -> '╯'
+    _ -> c
+    
+
 solve1 board = board'
     where
         (w, h) = bounds0 board
         board' = fromJust $ firstRepeat $ iterate restore board
 
         restore board
-            -- | trace (showArray board' id) False = undefined
             | otherwise = board'
             where
                 updates = map (\c -> (c, restore' c)) $ indices board
@@ -59,24 +70,36 @@ solve1 board = board'
                         restorations = findRestorations board c
 
 
-solve2 board
-    | trace (showArray id board) False = undefined
+solve2 gen board
+    | trace (showArray showCell board) False = undefined
     -- | trace ("Areas: " ++ (showL areas)) False = undefined
     | trace ("Restores: " ++ (showL $ map (\(n, g, cs) -> (n, length g, length cs)) restored)) False = undefined
-    -- | trace ("Restore options full: " ++ (showL $ restored)) False = undefined
-    -- | trace ("GATES: " ++ (showL $ all_gates)) False = undefined
+    | trace ("N Restores: " ++ (show $ product $ map toInteger $ map (length . trd3) restored)) False = undefined
+    | trace ("N Restores': " ++ (show $ product $ map (length . trd3) restored')) False = undefined
+    -- | trace ("Restore options full: " ++ (show $ restored)) False = undefined
+    -- | trace ("Restore options full: " ++ (show $ restored')) False = undefined
+    -- | trace ("Restore options full: " ++ (show $ restored !! 80)) False = undefined
+    -- | trace ("Restore options full: " ++ (show $ restored' !! 80)) False = undefined
+    -- | trace ("GATES: " ++ (showL all_gates)) False = undefined
+    -- | trace ("GATES': " ++ (show all_gates')) False = undefined
     -- | trace ("Int connections: " ++ (show $ sum $ map (\(a, g, cs) -> length $ snd $ head cs) restored)) False = undefined
     -- | trace ("Ext connections: " ++ (show $ length $  ext_connections)) False = undefined
-    -- | trace ("INT: " ++ (showL restored')) False = undefined
     -- | trace ("EXT: " ++ (showL ext_connections)) False = undefined
+    -- | trace ("INT: " ++ (showL restored)) False = undefined
+    -- | trace ("INT: " ++ (showL restored')) False = undefined
     -- | trace ("MAP: " ++ (show restMap)) False = undefined
     -- | trace ("WAY: " ++ (show way)) False = undefined
+    -- | trace ("LOOPS: " ++ (show loops)) False = undefined
+    -- | trace ("LOOPS': " ++ (show loops')) False = undefined
+    -- | trace ("ORD: " ++ (show order)) False = undefined
+    -- | trace ("SEL: " ++ (show selection')) False = undefined
     | otherwise = board'
     where
         (w, h) = bounds0 board
 
         areas :: [[(Int, Int)]]
         areas = findAreas board [] Set.empty
+        n_areas = length areas
 
         restored :: [(Int, [(Int, (Int, Int), (Int, Int))], [([((Int, Int), Char)], [(Int, Int)])] )]
         restored = zipWith (restoreArea board) areas [1..]
@@ -86,21 +109,88 @@ solve2 board
 
         ext_connections = findConnections (\c -> board ! c) (map (\(id, p1, p2) -> (id, p2, p1)) all_gates) []
 
+        filter_gates gates = gates'
+            where
+                gates' = filter (\g -> elem (fst3 g) $ map snd ext_connections) gates
+
+        all_gates' = Set.fromList $ map fst3 $ filter_gates all_gates
+
+        restored' = map (\(n, gs, cs) -> (n, filter_gates gs, filter is_good $ map remap_gates cs)) restored
+
+        is_good (_, cs) = not $ any (\(k, v) -> k == v) cs
+        --is_good (_, cs) = True
+
+        remap_gates (area, cons) = (area, map remap cons)
+            where
+                remap (g1, g2) = (g1', g2')
+                    where
+                        m1 = find (\(k, v) -> k == g1) ext_connections
+                        m2 = find (\(k, v) -> k == g2) ext_connections
+                        g1' = fromMaybe g1 $ fmap snd m1
+                        g2' = fromMaybe g2 $ fmap snd m2
+
         -- restored' = zipWith (\(_, g, cs) n -> (n, g, cs)) restored [0..]
         -- restored'' = sortBy (compare `on` (length . trd3)) restored'
 
-        restMap = Map.fromList $ concatMap (\r@(n, g, cs) -> map ((,(n,cs)) . fst3) g) restored
+        --restMap = Map.fromList $ concatMap (\r@(n, g, cs) -> map ((,(n,cs)) . fst3) g) restored'
 
-        way = findWay ext_connections
+        --way = findWay ext_connections
 
-        board' = foldl applyArea board $ fromJust way
+        --board' = foldl applyArea board $ fromJust way
 
         applyArea board (id, i) = board // patch
             where
-                cs = trd3 $ restored !! (id-1)
+                cs = trd3 $ restored' !! (id-1)
                 patch = fst $ cs !! i
-            
 
+        selection = listArray (1, n_areas) (repeat 0)
+
+        --(order, _) = uniformShuffleList [1..n_areas] gen
+        order = map fst3 $ sortBy (compare `on` (\r -> length $ trd3 r)) restored'
+        selection' = foldl adjust_sel selection $ order 
+
+        adjust_sel sel i
+            -- | trace ("ADJ " ++ show i ++ ": " ++ show (sel ! i) ++ "->" ++ show min_i) False = undefined
+            | otherwise = sel // [(i, min_i)]
+            where
+                cs = trd3 $ restored' !! (i-1)
+                loops = map (\n -> findLoops False all_gates' $ sel // [(i, n)]) [0..(length cs - 1)]
+                min = minimum loops
+                min_i = fromJust $ elemIndex min loops
+
+        loops = findLoops True all_gates' selection'
+
+        board' = foldl applyArea board (assocs selection')
+
+        findLoops print gates selections
+            -- | trace ("CONS = " ++ show all_cons) False = undefined
+            -- | trace ("MAP = " ++ show consMap) False = undefined
+            | otherwise= loops
+            where
+                --all_cons = concatMap (\(id, idx) -> (snd $ restMap Map.! id) !! idx) $ assocs selections
+                all_cons = concat $ zipWith (\r idx -> snd ((trd3 r) !! idx)) restored' $ elems selections
+                consMap = Map.fromListWith (++) $ concatMap (\(g1, g2) -> [(g1, [g2]), (g2, [g1])]) all_cons
+
+                loops = findLoops' gates 0
+
+                findLoops' gates n
+                    -- | print && (trace ("N=" ++ show n ++ " | GATES: " ++ show gates) False) = undefined
+                    | Set.null gates = n
+                    | otherwise = findLoops' gates' (n+1)
+                    where
+                        gate = Set.elemAt 0 gates
+                        prev = head $ consMap Map.! gate
+                        visited = walk gate prev gate []
+                        gates' = gates Set.\\ (Set.fromList visited)
+
+                        walk target prev cur visited
+                            -- | trace ("  " ++ show prev ++ "->" ++ show cur) False = undefined
+                            | next == target = (cur : visited)
+                            | otherwise = walk target cur next (cur : visited)
+                            where
+                                [next] = delete prev (consMap Map.! cur)
+
+{-
         findWay connections = r
             where
                 --  start with end of some external connection
@@ -127,6 +217,7 @@ solve2 board
                             where
                                 ([con], cons) = partition (\(p1, p2) -> p1 == cur || p2 == cur) $ snd c
                                 next = if fst con == cur then snd con else fst con
+                                -}
                 
                 
         --  area: [point]
